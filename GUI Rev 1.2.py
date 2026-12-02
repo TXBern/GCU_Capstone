@@ -30,6 +30,7 @@ from data_scientist_reporting import (
     display_ds_exploratory_results,
     display_ds_benchmark_results,
     display_ds_pdf_export,
+    display_ds_disagreement_results,
 )
 
 
@@ -113,6 +114,15 @@ df = pd.read_csv(DATA_PATH)
 # -------------------------
 # Operator session state
 # -------------------------
+
+# New sessions start with no authorization. Never default to acceptance.
+for key, default in {
+    "operator_prediction_accepted": False,
+    "operator_validation_complete": False,
+    "operator_block_reason": [],
+}.items():
+    if key not in st.session_state:
+        st.session_state[key] = default
 
 if "operator_df" not in st.session_state:
     st.session_state.operator_df = df.copy()
@@ -290,3 +300,6 @@ with data_scientist_tab:
 
     display_ds_pdf_export()
 
+
+    st.divider()
+    display_ds_disagreement_results()

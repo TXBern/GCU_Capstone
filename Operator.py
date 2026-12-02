@@ -1,52 +1,45 @@
-# -----------------------------------
-# Import necessary libraries
-# -----------------------------------
+"""Generate a prediction only when all required models agree."""
 
-#import pandas as pd
-import joblib
-from pathlib import Path
+import logging
+from model_loader import load_models
+from model_disagreement import evaluate_model_disagreement
 
-# -----------------------------------
-# Page configuration
-# -----------------------------------
+LOGGER = logging.getLogger(__name__)
 
-#df = pd.read_csv("C:\\Users\\bernh\\Documents\\GCU\\DSC-580\\Milestone 3\\long_df_head.csv")
-
-# -----------------------------------
-# Loading the model with highest accuracy
-# -----------------------------------
-
-BASE_DIR = Path(__file__).resolve().parent
-MODEL_DIR = BASE_DIR / "saved_models"
-
-model = joblib.load(MODEL_DIR / "HistGradientBoosting.joblib")
-
-# -----------------------------------
-# Select a Random Sample and Make a Prediction
-# -----------------------------------
 
 def get_random_prediction(df):
-    """
-    Select a random sample from df and use the saved
-    Random Forest model to predict P_diff_target0.
-    """
-    # Select one random row
-    random_row = df.sample(n=1)
+    """Return (authorized limit or None, current flow, validation result)."""
 
-    # Get current interface flow from the selected row
-    current_flow = random_row["P_difference"].iloc[0]
+    current_flow = None
 
-    # Get the features expected by the model
-    X_sample = random_row[model.feature_names_in_]
+    try:
+        # Select ONE row, not a different random row for each model.
+        random_row = df.sample(n=1)
+        current_flow = float(random_row["P_difference"].iloc[0])
 
-    # Make prediction
-    prediction = model.predict(X_sample)[0]
+        predictions = {}
 
-    return prediction, current_flow
+        # Each model receives its own expected feature order, but the
+        # underlying operating condition is identical for all models.
+        for name, model in load_models().items():
+            features = random_row[list(model.feature_names_in_)]
+            predictions[name] = float(model.predict(features)[0])
 
+        # Run the safety gate BEFORE returning the primary prediction.
+        validation = evaluate_model_disagreement(predictions, current_flow)
 
+        # Log reasons, not raw predictions, to the server log.
+        if not validation["accepted"]:
+            LOGGER.warning("Prediction blocked: %s", validation["reasons"])
+            return None, current_flow, validation
 
-# prediction, current_flow = get_random_prediction(df)
+        return predictions["HistGradientBoosting"], current_flow, validation
 
-# print(f"Current Flow: {current_flow:,.2f} MW")
-# print(f"Predicted Stability Limit: {prediction:,.2f} MW")
+    except Exception:
+        # Fail closed if a model cannot load, a feature is missing,
+        # or inference fails. Never fall back to a single model.
+        LOGGER.exception("Operator model validation failed")
+        return None, current_flow, {
+            "accepted": False,
+            "reasons": ["Model validation unavailable"],
+        }

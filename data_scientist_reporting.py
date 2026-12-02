@@ -10,7 +10,7 @@ from io import BytesIO
 import matplotlib.pyplot as plt
 from textwrap import dedent
 
-from Data_Scientist import benchmark_models
+from Data_Scientist import benchmark_models, benchmark_model_disagreement
 
 
 # =========================================================
@@ -25,6 +25,8 @@ def ds_obtain_data(DATA_PATH):
     Obtain the dataset used for model development,
     validation, and benchmarking.
     """
+
+    st.session_state.pop("ds_disagreement_results", None)
 
     if st.session_state.ds_data_source == "Read File":
         ds_df = pd.read_csv(DATA_PATH)
@@ -142,7 +144,7 @@ def ds_model_data():
 
     results = benchmark_models(
         ds_df,
-        target_column="P_diff_target0_est_pred",
+        target_column="P_diff_target0_est",
         sample_size=1000
     )
 
@@ -237,6 +239,7 @@ def reset_ds_pipeline():
 
     # Remove intermediate/results data
     ds_keys = [
+        "ds_disagreement_results",
         "ds_clean_df",
         "ds_summary_stats",
         "ds_correlations",
@@ -1029,3 +1032,26 @@ def display_ds_pdf_export():
             "entire Data Scientist pipeline to generate "
             "a PDF report."
         )
+
+
+def display_ds_disagreement_results():
+    """Research-only experiment; does not change the operator cutoff."""
+    st.subheader("Model Disagreement Experiment")
+    st.caption("Exploratory only: use independent labeled simulation cases before approving thresholds.")
+    st.caption("The absolute cutoff is fixed at 250 MW; boundary and status conflicts are always rejected.")
+
+    if st.button("Run disagreement benchmark", key="ds_disagreement_run"):
+        # Remove old results first so a failed run cannot show stale data.
+        st.session_state.pop("ds_disagreement_results", None)
+        try:
+            with st.spinner("Evaluating model agreement..."):
+                _, summary = benchmark_model_disagreement(st.session_state.ds_df)
+            st.session_state.ds_disagreement_results = summary
+        except Exception as exc:
+            st.error(f"Disagreement benchmark failed: {exc}")
+
+    if "ds_disagreement_results" in st.session_state:
+        summary = st.session_state.ds_disagreement_results
+        st.dataframe(summary, use_container_width=True)
+        st.plotly_chart(px.scatter(summary, x="Coverage (%)", y="Accepted RMSE (MW)", hover_name="Relative cutoff (%)"), use_container_width=True)
+        st.download_button("Download threshold results (CSV)", summary.to_csv(index=False), "disagreement_thresholds.csv", "text/csv")

@@ -17,15 +17,8 @@ from sklearn.metrics import (
 # Loading the models to be compared
 # -----------------------------------
 
-BASE_DIR = Path(__file__).resolve().parent
-MODEL_DIR = BASE_DIR / "saved_models"
-
-models = {
-    # "Random Forest": joblib.load(MODEL_DIR / "RandomForest.joblib"),
-    "HistGradientBoosting": joblib.load(MODEL_DIR / "HistGradientBoosting.joblib"),
-    "KNN": joblib.load(MODEL_DIR / "KNN.joblib"),
-    "SVR_RBF": joblib.load(MODEL_DIR / "SVR_RBF.joblib")
-}
+from model_loader import load_models
+from disagreement_benchmark import benchmark_model_disagreement
 
 # -----------------------------------
 # Select a Random Sample and Compare Model Performance
@@ -42,6 +35,11 @@ def benchmark_models(
         pandas DataFrame containing R2, RMSE, MAE,
         total prediction time, and average prediction time.
     """
+
+    # Exclude missing reference labels before calculating accuracy.
+    df = df.loc[np.isfinite(pd.to_numeric(df[target_column], errors="coerce"))]
+    if df.empty:
+        raise ValueError("No labeled rows available")
 
     # Don't request more rows than are available
     sample_size = min(sample_size, len(df))
@@ -61,7 +59,7 @@ def benchmark_models(
     # Test each model
     # -----------------------------------
 
-    for model_name, model in models.items():
+    for model_name, model in load_models().items():
 
         # Select exactly the features expected by this model
         X_sample = sample_df[model.feature_names_in_]
